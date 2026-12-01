@@ -12,6 +12,15 @@ pnpm install
 pnpm test
 ```
 
+The dependency on `volumetric-accounting` is a local link, so the two are expected side by side:
+
+```bash
+git clone https://github.com/trade-commons/volumetric-accounting.git
+git clone https://github.com/trade-commons/facility-coc.git
+cd volumetric-accounting && pnpm install && pnpm build
+cd ../facility-coc && pnpm install && pnpm test
+```
+
 ## What a facility writes to, and what it publishes
 
 One directory per facility, and a facility reads and writes nothing else. That is what makes loose
