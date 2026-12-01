@@ -39,6 +39,32 @@ under consumer pressure publish their smelter lists; nobody upstream publishes a
 A test asserts that no counterparty identifier appears anywhere in what is published, because that is
 the claim the whole design makes and it is cheap to check.
 
+## What a facility emits
+
+`credentials.ts` issues the two documents the protocol already has, and no third one.
+
+A **passport** says what is claimed of a product, at batch granularity. Batch and not model,
+deliberately: under mass balance the fraction is a fact about this batch drawn from this pool, and
+binding the digest of a model-level document pins nothing about a consignment.
+
+An **event** says how much moved, between whom, of which batch. It carries no attributed figure,
+because that is the product of the passport's fraction and the event's volume and belongs to
+neither.
+
+There is no receipt credential. The proof rides on the event as an extension, and it carries only
+what exists at the moment of movement: the entry, its nonce, the inclusion proof and the signed
+head. The sum path, the published total and the per-leaf secret arrive in the period bundle instead.
+The secret in particular stays off the event, because an event gets forwarded to brokers and customs
+whatever anyone intends, and that secret opens every future digest row.
+
+`ship` does the whole thing in one command: issues the event, derives the attributed figure from the
+passport, writes the entry with both documents bound by digest, and attaches the proof.
+
+The substitution this is all arranged around is covered by a test. Reissue a passport at the same
+address with a different fraction and it has a different digest, so the entry that bound the first
+one reports both faults: that it is not the document relied on, and that the figure no longer
+follows.
+
 ## Reloading is a replay
 
 `FacilityNode.open` runs the persisted entries back through the same operations and the same

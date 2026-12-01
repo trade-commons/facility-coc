@@ -15,6 +15,7 @@ import {
   type AttributeRule, type KeyPair, type Receipt, type WitnessState, type WitnessStore,
 } from "volumetric-accounting";
 import { FacilityNode } from "./node.js";
+import { digestOf, issueEvent, issuePassport, refTo, withVolumetricProof } from "./credentials.js";
 import { read, write } from "./store.js";
 
 const USAGE = `facility <command> [options]
@@ -27,8 +28,13 @@ const USAGE = `facility <command> [options]
                     [--from <date>] [--to <date>] [--witness <did>]
   receive <dir> --quantity <n> [--attribute <id>] [--unit TNE] [--basis contained-dry]
                 [--derived-from <entry>] [--shipment <id>]
+  passport <dir> --batch <id> --product <name> --quantity <n> [--attribute <id>]
+                 [--fraction <0..1>] [--unit TNE] [--basis contained-dry] --out <file>
   allocate <dir> --quantity <n> --to <did> [--attribute <id>] [--unit TNE]
                  [--basis contained-dry] [--shipment <id>]
+                 [--passport <file>] [--fraction <0..1>]
+  ship <dir> --quantity <n> --to <did> --passport <file> --shipment <id>
+             [--attribute <id>] [--fraction <0..1>] --out <event.json>
   write-off <dir> --quantity <n> --reason <code> [--attribute <id>] [--unit TNE]
   expire <dir> --quantity <n> [--attribute <id>] [--unit TNE]
   seal <dir> [--witness-store <path>] [--witness-did <did>]
@@ -64,6 +70,8 @@ const options = {
   reason: { type: "string" }, out: { type: "string" }, origin: { type: "string" },
   entry: { type: "string" }, did: { type: "string" }, "witness-store": { type: "string" },
   "witness-did": { type: "string" }, "witness-did-doc": { type: "string" },
+  batch: { type: "string" }, product: { type: "string" }, fraction: { type: "string" },
+  passport: { type: "string" },
 } as const;
 
 function main(argv: string[]): void {
@@ -143,16 +151,81 @@ function main(argv: string[]): void {
       process.stdout.write(`#${e.sequence} inbound ${e.quantity} ${e.unit}\n`);
       return;
     }
+    case "passport": {
+      const n = node(dir);
+      if (!v.batch || !v.out) fail("passport needs --batch <id> and --out <file>");
+      const doc = issuePassport(n, {
+        batch: v.batch,
+        product: v.product ?? "unnamed product",
+        quantity: num(v.quantity, "--quantity"),
+        unit: v.unit ?? "TNE",
+        ...(v.basis ? { massBasis: v.basis } : {}),
+        issuedAt: new Date().toISOString(),
+        claims: v.attribute
+          ? [{ attribute: v.attribute, massFraction: v.fraction ? num(v.fraction, "--fraction") : 1 }]
+          : [],
+      });
+      write(v.out, doc);
+      process.stdout.write(`${v.out}\n${digestOf(doc)}\n`);
+      return;
+    }
     case "allocate": {
       const n = node(dir);
       if (!v.to) fail("allocate needs --to <did>");
-      const e = n.registerObject.allocate({
-        attribute, quantity: num(v.quantity, "--quantity"), unit: v.unit ?? "TNE",
-        counterparty: v.to, ...(v.basis ? { massBasis: v.basis } : {}),
-        ...(v.shipment ? { shipmentId: v.shipment } : {}),
-      });
+      const passport = v.passport
+        ? refTo(JSON.parse(readFileSync(v.passport, "utf8")))
+        : undefined;
+      if (attribute.length && !passport) {
+        fail("allocating a claim needs --passport <file>: a quality is a statement about a " +
+             "product, not about this entry");
+      }
+      const volume = num(v.quantity, "--quantity");
+      const e = v.fraction !== undefined && passport
+        ? n.registerObject.allocateDerived({
+            attribute: attribute[0]!, volume, fraction: num(v.fraction, "--fraction"),
+            unit: v.unit ?? "TNE", counterparty: v.to, passport,
+            ...(v.basis ? { massBasis: v.basis } : {}),
+            ...(v.shipment ? { shipmentId: v.shipment } : {}),
+          })
+        : n.registerObject.allocate({
+            attribute, quantity: volume, unit: v.unit ?? "TNE",
+            counterparty: v.to, ...(v.basis ? { massBasis: v.basis } : {}),
+            ...(v.shipment ? { shipmentId: v.shipment } : {}),
+            ...(passport ? { passport } : {}),
+          });
       n.save();
-      process.stdout.write(`#${e.sequence} allocation ${e.quantity} ${e.unit} to ${v.to}\n`);
+      process.stdout.write(`#${e.sequence} allocation ${e.quantity} ${e.unit} to ${v.to}` +
+        (v.fraction !== undefined ? ` (${v.fraction} of ${volume}, from the passport)` : "") + "\n");
+      return;
+    }
+    case "ship": {
+      const n = node(dir);
+      if (!v.to || !v.passport || !v.shipment || !v.out) {
+        fail("ship needs --to, --passport, --shipment and --out");
+      }
+      const doc = JSON.parse(readFileSync(v.passport, "utf8"));
+      const passport = refTo(doc);
+      const volume = num(v.quantity, "--quantity");
+      const event = issueEvent(n, {
+        shipmentId: v.shipment, quantity: volume, unit: v.unit ?? "TNE",
+        passport, destination: v.to, occurredAt: new Date().toISOString(),
+      }) as unknown as Record<string, unknown>;
+      const e = attribute.length
+        ? n.registerObject.allocateDerived({
+            attribute: attribute[0]!, volume,
+            fraction: v.fraction ? num(v.fraction, "--fraction") : 1,
+            unit: v.unit ?? "TNE", counterparty: v.to, shipmentId: v.shipment,
+            passport, event: refTo(event as unknown as { id: string }),
+            ...(v.basis ? { massBasis: v.basis } : {}),
+          })
+        : n.registerObject.allocate({
+            attribute: [], quantity: volume, unit: v.unit ?? "TNE",
+            counterparty: v.to, shipmentId: v.shipment,
+          });
+      n.save();
+      const head = n.heads[n.heads.length - 1] ?? n.seal();
+      write(v.out, withVolumetricProof(event, n, e.sequence, head));
+      process.stdout.write(`#${e.sequence} allocation ${e.quantity} ${e.unit} to ${v.to}\n${v.out}\n`);
       return;
     }
     case "write-off": {

@@ -32,6 +32,15 @@ function runFails(...args: string[]): string {
 }
 const dir = () => mkdtempSync(join(tmpdir(), "cli-"));
 
+/** A passport for the batch being shipped, since a claim needs one. */
+function passport(s: string, batch: string, quantity: number, fraction = 1): string {
+  const file = join(s, `dpp-${batch}.json`);
+  run("passport", s, "--batch", batch, "--product", "Copper cathode",
+      "--quantity", String(quantity), "--attribute", CERT,
+      "--fraction", String(fraction), "--out", file);
+  return file;
+}
+
 function smelter() {
   const w = dir(), s = dir(), out = dir();
   run("witness-init", join(w, "witness-key.json"));
@@ -49,7 +58,8 @@ const seal = (w: string, s: string) =>
 
 test("a facility can be driven entirely from a shell", () => {
   const { w, s } = smelter();
-  run("allocate", s, "--quantity", "9", "--attribute", CERT, "--to", "did:web:buyer.example.jp");
+  run("allocate", s, "--quantity", "9", "--attribute", CERT,
+      "--to", "did:web:buyer.example.jp", "--passport", passport(s, "b9", 9));
   assert.match(seal(w, s), /head \w{16} at 4 entries, 1 witness/);
   assert.match(run("close", s), /sum-root .* total 9 over 1 leaves/);
   const status = run("status", s);
@@ -60,15 +70,48 @@ test("a facility can be driven entirely from a shell", () => {
 test("the node refuses to ship what it does not hold, and says why", () => {
   const { s } = smelter();
   const out = runFails("allocate", s, "--quantity", "1000", "--attribute", CERT,
-                       "--to", "did:web:buyer.example.jp");
+                       "--to", "did:web:buyer.example.jp",
+                       "--passport", passport(s, "b1000", 1000));
   assert.match(out, /882 available/);
   assert.match(out, /Nothing ships until there is a holding to draw it from/);
 });
 
+test("and refuses a claim with no passport behind it", () => {
+  const { s } = smelter();
+  const out = runFails("allocate", s, "--quantity", "9", "--attribute", CERT,
+                       "--to", "did:web:buyer.example.jp");
+  assert.match(out, /needs --passport/);
+  assert.match(out, /a statement about a product, not about this entry/);
+});
+
+test("a claim-free movement needs no passport", () => {
+  const { s } = smelter();
+  const out = run("allocate", s, "--quantity", "9", "--to", "did:web:buyer.example.jp");
+  assert.match(out, /allocation 9 TNE/);
+});
+
+test("ship issues the event, derives the figure and attaches the proof", () => {
+  const { w, s, out } = smelter();
+  const file = join(out, "event.json");
+  const printed = run("ship", s, "--quantity", "1000", "--to", "did:web:buyer.example.jp",
+                      "--attribute", CERT, "--fraction", "0.4", "--shipment", "urn:uuid:9",
+                      "--passport", passport(s, "b-ship", 1000, 0.4), "--out", file);
+  assert.match(printed, /allocation 400 TNE/, "0.4 of 1000, derived rather than passed in");
+
+  const event = JSON.parse(readFileSync(file, "utf8"));
+  assert.equal(event.credentialSubject.quantity.value, 1000, "the event moves the volume");
+  assert.ok(event.credentialSubject.volumetricProof, "with the proof attached");
+  assert.ok(!JSON.stringify(event).includes("leafSecret"),
+    "and without the secret, because an event gets forwarded");
+  seal(w, s);
+});
+
 test("a buyer verifies with the receipt and the published DID documents alone", () => {
   const { w, s, out } = smelter();
-  run("allocate", s, "--quantity", "9", "--attribute", CERT, "--to", "did:web:buyer.example.jp");
-  run("allocate", s, "--quantity", "873", "--attribute", CERT, "--to", "did:web:other.example");
+  run("allocate", s, "--quantity", "9", "--attribute", CERT,
+      "--to", "did:web:buyer.example.jp", "--passport", passport(s, "b9", 9));
+  run("allocate", s, "--quantity", "873", "--attribute", CERT,
+      "--to", "did:web:other.example", "--passport", passport(s, "b873", 873));
   seal(w, s);
   run("close", s);
   seal(w, s);
@@ -87,7 +130,8 @@ test("a buyer verifies with the receipt and the published DID documents alone", 
 
 test("a tampered receipt does not verify, and the exit code says so", () => {
   const { w, s, out } = smelter();
-  run("allocate", s, "--quantity", "9", "--attribute", CERT, "--to", "did:web:buyer.example.jp");
+  run("allocate", s, "--quantity", "9", "--attribute", CERT,
+      "--to", "did:web:buyer.example.jp", "--passport", passport(s, "b9", 9));
   seal(w, s);
   run("publish", s, "--out", out, "--origin", "https://x.example");
   run("receipt", s, "--entry", "4", "--out", join(out, "receipt.json"));
@@ -102,7 +146,8 @@ test("a tampered receipt does not verify, and the exit code says so", () => {
 
 test("the published surface carries no counterparty", () => {
   const { w, s, out } = smelter();
-  run("allocate", s, "--quantity", "9", "--attribute", CERT, "--to", "did:web:secret-buyer.example");
+  run("allocate", s, "--quantity", "9", "--attribute", CERT,
+      "--to", "did:web:secret-buyer.example", "--passport", passport(s, "b9", 9));
   seal(w, s);
   run("close", s);
   seal(w, s);
