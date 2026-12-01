@@ -60,6 +60,11 @@ whatever anyone intends, and that secret opens every future digest row.
 `ship` does the whole thing in one command: issues the event, derives the attributed figure from the
 passport, writes the entry with both documents bound by digest, and attaches the proof.
 
+Where the batch is a blend it writes two entries, because the volume that left the gate is the volume
+whatever share of it carries a claim. The claimed part draws on certified stock and the rest on
+uncertified, and shipping a blend the facility cannot physically cover is refused rather than
+recorded as the affordable half of it.
+
 The substitution this is all arranged around is covered by a test. Reissue a passport at the same
 address with a different fraction and it has a different digest, so the entry that bound the first
 one reports both faults: that it is not the document relied on, and that the figure no longer

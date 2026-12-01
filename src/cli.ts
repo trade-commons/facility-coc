@@ -180,22 +180,28 @@ function main(argv: string[]): void {
              "product, not about this entry");
       }
       const volume = num(v.quantity, "--quantity");
-      const e = v.fraction !== undefined && passport
+      const split = v.fraction !== undefined && passport
         ? n.registerObject.allocateDerived({
             attribute: attribute[0]!, volume, fraction: num(v.fraction, "--fraction"),
             unit: v.unit ?? "TNE", counterparty: v.to, passport,
             ...(v.basis ? { massBasis: v.basis } : {}),
             ...(v.shipment ? { shipmentId: v.shipment } : {}),
           })
-        : n.registerObject.allocate({
+        : { claim: n.registerObject.allocate({
             attribute, quantity: volume, unit: v.unit ?? "TNE",
             counterparty: v.to, ...(v.basis ? { massBasis: v.basis } : {}),
             ...(v.shipment ? { shipmentId: v.shipment } : {}),
             ...(passport ? { passport } : {}),
-          });
+          }) };
       n.save();
+      const e = split.claim;
       process.stdout.write(`#${e.sequence} allocation ${e.quantity} ${e.unit} to ${v.to}` +
         (v.fraction !== undefined ? ` (${v.fraction} of ${volume}, from the passport)` : "") + "\n");
+      if ("remainder" in split && split.remainder) {
+        const r = split.remainder;
+        process.stdout.write(
+          `#${r.sequence} allocation ${r.quantity} ${r.unit} to ${v.to} (the unclaimed rest of the volume)\n`);
+      }
       return;
     }
     case "ship": {
@@ -210,7 +216,7 @@ function main(argv: string[]): void {
         shipmentId: v.shipment, quantity: volume, unit: v.unit ?? "TNE",
         passport, destination: v.to, occurredAt: new Date().toISOString(),
       }) as unknown as Record<string, unknown>;
-      const e = attribute.length
+      const split = attribute.length
         ? n.registerObject.allocateDerived({
             attribute: attribute[0]!, volume,
             fraction: v.fraction ? num(v.fraction, "--fraction") : 1,
@@ -218,13 +224,17 @@ function main(argv: string[]): void {
             passport, event: refTo(event as unknown as { id: string }),
             ...(v.basis ? { massBasis: v.basis } : {}),
           })
-        : n.registerObject.allocate({
+        : { claim: n.registerObject.allocate({
             attribute: [], quantity: volume, unit: v.unit ?? "TNE",
             counterparty: v.to, shipmentId: v.shipment,
-          });
+          }) };
       n.save();
+      const e = split.claim;
       write(v.out, withVolumetricProof(event, n, e.sequence, n.headCovering(e.sequence)));
-      process.stdout.write(`#${e.sequence} allocation ${e.quantity} ${e.unit} to ${v.to}\n${v.out}\n`);
+      process.stdout.write(`#${e.sequence} allocation ${e.quantity} ${e.unit} to ${v.to}` +
+        ("remainder" in split && split.remainder
+          ? `, and #${split.remainder.sequence} for the unclaimed ${split.remainder.quantity}`
+          : "") + `\n${v.out}\n`);
       return;
     }
     case "write-off": {

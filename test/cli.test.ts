@@ -92,11 +92,16 @@ test("a claim-free movement needs no passport", () => {
 
 test("ship issues the event, derives the figure and attaches the proof", () => {
   const { w, s, out } = smelter();
+  // A blend needs uncertified material to blend with, and the facility has to
+  // actually hold it: 400 tonnes of claim on a 1000 tonne movement means 600
+  // tonnes of something else left the gate.
+  run("receive", s, "--quantity", "600", "--basis", "contained-dry");
   const file = join(out, "event.json");
   const printed = run("ship", s, "--quantity", "1000", "--to", "did:web:buyer.example.jp",
                       "--attribute", CERT, "--fraction", "0.4", "--shipment", "urn:uuid:9",
                       "--passport", passport(s, "b-ship", 1000, 0.4), "--out", file);
   assert.match(printed, /allocation 400 TNE/, "0.4 of 1000, derived rather than passed in");
+  assert.match(printed, /unclaimed 600/, "and the rest of the volume is in the book too");
 
   const event = JSON.parse(readFileSync(file, "utf8"));
   assert.equal(event.credentialSubject.quantity.value, 1000, "the event moves the volume");
@@ -104,6 +109,18 @@ test("ship issues the event, derives the figure and attaches the proof", () => {
   assert.ok(!JSON.stringify(event).includes("leafSecret"),
     "and without the secret, because an event gets forwarded");
   seal(w, s);
+});
+
+test("a blend the facility cannot physically cover is refused", () => {
+  // The claim is affordable and the movement is not. A book that recorded only
+  // the attributed 400 would let a facility ship 1000 tonnes it does not have.
+  const { s, out } = smelter();
+  const refused = runFails("ship", s, "--quantity", "1000", "--to", "did:web:buyer.example.jp",
+                           "--attribute", CERT, "--fraction", "0.4", "--shipment", "urn:uuid:10",
+                           "--passport", passport(s, "b-blend", 1000, 0.4),
+                           "--out", join(out, "nope.json"));
+  assert.match(refused, /600 requested against 482 available/,
+    "the claim came out of certified stock, and there is nothing left for the rest");
 });
 
 test("a buyer verifies with the receipt and the published DID documents alone", () => {

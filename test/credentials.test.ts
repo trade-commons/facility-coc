@@ -74,7 +74,7 @@ test("the entry binds both documents, so the facility's own book commits to them
     shipmentId: "urn:uuid:1", quantity: 500, unit: "TNE", passport: refTo(passport),
     destination: "did:web:buyer.example.jp", occurredAt: "2026-02-14T03:00:00Z",
   });
-  const entry = node.registerObject.allocateDerived({
+  const { claim: entry } = node.registerObject.allocateDerived({
     attribute: CERT, volume: 500, fraction: 0.5, unit: "TNE", massBasis: "contained-dry",
     counterparty: "did:web:buyer.example.jp", shipmentId: "urn:uuid:1",
     passport: refTo(passport), event: refTo(event),
@@ -108,7 +108,7 @@ test("the proof rides on the event, and the secret does not", () => {
     batch: "b2", product: "Copper cathode", quantity: 100, unit: "TNE",
     issuedAt: "2026-02-14T00:00:00Z", claims: [{ attribute: CERT, massFraction: 1 }],
   });
-  const entry = node.registerObject.allocateDerived({
+  const { claim: entry } = node.registerObject.allocateDerived({
     attribute: CERT, volume: 100, fraction: 1, unit: "TNE",
     counterparty: "did:web:buyer.example.jp", shipmentId: "urn:uuid:2",
     passport: refTo(passport),
@@ -169,7 +169,7 @@ test("a second despatch does not get a proof against the first head", () => {
       batch: `b${n}0`, product: "Copper cathode", quantity: 50, unit: "TNE",
       issuedAt: "2026-02-14T00:00:00Z", claims: [{ attribute: CERT, massFraction: 1 }],
     });
-    const entry = node.registerObject.allocateDerived({
+    const { claim: entry } = node.registerObject.allocateDerived({
       attribute: CERT, volume: 50, fraction: 1, unit: "TNE",
       counterparty: "did:web:buyer.example.jp", shipmentId: `urn:uuid:rep-${n}`,
       passport: refTo(passport),
