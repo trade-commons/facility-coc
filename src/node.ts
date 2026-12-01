@@ -21,6 +21,28 @@ export type Countersigner = (
   proofFrom: (fromSize: number) => string[],
 ) => { verificationMethod: string; signature: string };
 
+/**
+ * What a facility says about itself in public: what it is, where, and what it
+ * handles. Never who it trades with — that is the one thing the surface cannot
+ * carry, and the viewer's graph has to live with it.
+ */
+export interface FacilityRecord {
+  readonly name: string;
+  readonly types: readonly string[];
+  readonly location: string;
+  readonly material: string;
+  readonly conformity: readonly string[];
+  /**
+   * Suppliers this facility chooses to name in public.
+   *
+   * Almost nobody does, and the design never requires it: a supplier list is
+   * the most commercially sensitive thing a facility holds. Brands under
+   * consumer pressure are the exception and publish theirs, which is why the
+   * disclosure runs downstream-first in practice. Empty is the normal case.
+   */
+  readonly disclosedSuppliers?: readonly string[];
+}
+
 export interface NodeOptions {
   readonly dir: string;
   readonly register: string;
@@ -164,7 +186,7 @@ export class FacilityNode {
    * its own, which is why nothing here is signed except the things that were
    * already signed when they were written.
    */
-  publish(root: string, origin: string): string[] {
+  publish(root: string, origin: string, record?: FacilityRecord): string[] {
     const written: string[] = [];
     const put = (rel: string, value: unknown) => {
       write(join(root, rel), value);
@@ -182,6 +204,11 @@ export class FacilityNode {
       assertionMethod: [this.#keys.verificationMethod],
     });
 
+    // What a facility is, which is public and is what a facility record carries.
+    // Without it nobody can draw the chain at all, because nothing else on the
+    // surface says whether this is a mine or a battery plant.
+    if (record) put("facility.json", { id: this.register, ...record });
+
     for (const h of this.#heads) put(`heads/${h.treeSize}.json`, h);
     const latest = this.#heads[this.#heads.length - 1];
     if (latest) put("heads/latest.json", latest);
@@ -194,6 +221,7 @@ export class FacilityNode {
       anchor: origin,
       links: [
         { rel: "volumetric-register", href: this.register },
+        ...(record ? [{ rel: "facility-record", href: `${origin}/facility.json` }] : []),
         { rel: "register-head", href: `${origin}/heads/latest.json` },
         ...publicEntries.map((e) => ({
           rel: e.type === "sum-root" ? "sum-root" : "list-commitment",

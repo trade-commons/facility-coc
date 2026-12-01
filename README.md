@@ -23,11 +23,18 @@ rule:
 
 ```
 .well-known/did.json      the register's key, so anybody can check a head
+facility.json             what this facility is: role, location, material, credentials
 heads/<size>.json         every head ever published
 heads/latest.json
 entries/<n>.json          sum roots and list commitments, and nothing else
 linkset.json              where to look, carrying no weight of its own
 ```
+
+`facility.json` is a Digital Facility Record in all but name, and it exists because nothing else on
+the surface says whether a register belongs to a mine or a battery plant. It carries one optional
+field a facility will almost never use: `disclosedSuppliers`, for a facility that chooses to name
+who it buys from. The design never requires it and never puts an identity there by itself. Brands
+under consumer pressure publish their smelter lists; nobody upstream publishes anything.
 
 A test asserts that no counterparty identifier appears anywhere in what is published, because that is
 the claim the whole design makes and it is cheap to check.
