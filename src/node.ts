@@ -1,0 +1,207 @@
+/**
+ * The facility node.
+ *
+ * Holds one register, persists it, and publishes the static surface the
+ * discovery design specifies. Every refusal comes from the library rather than
+ * from here: this class decides where bytes go, not what is allowed.
+ */
+import { createPrivateKey, createPublicKey } from "node:crypto";
+import { join } from "node:path";
+import {
+  Register, audit, auditInputFrom, countersign, generateKeyPair, issueReceipt,
+  periodBundle, signHead, signerFor, staticResolver, toHex, fromHex, consistencyProof,
+  type AttributeRule, type AuditReport, type Entry, type Head, type KeyPair,
+  type PeriodBundle, type Receipt,
+} from "volumetric-accounting";
+import { read, statePath, write, type Persisted } from "./store.js";
+
+/** How a witness is asked: the statement, and a way to fetch the proof it needs. */
+export type Countersigner = (
+  statement: Head extends never ? never : ReturnType<Register["head"]>,
+  proofFrom: (fromSize: number) => string[],
+) => { verificationMethod: string; signature: string };
+
+export interface NodeOptions {
+  readonly dir: string;
+  readonly register: string;
+  readonly now?: () => string;
+  readonly random?: (n: number) => Uint8Array;
+}
+
+export class FacilityNode {
+  readonly dir: string;
+  readonly register: string;
+  #reg: Register;
+  #keys: KeyPair;
+  #heads: Head[] = [];
+  #now: () => string;
+
+  private constructor(opts: NodeOptions, keys: KeyPair) {
+    this.dir = opts.dir;
+    this.register = opts.register;
+    this.#keys = keys;
+    this.#now = opts.now ?? (() => new Date().toISOString());
+    this.#reg = new Register({
+      register: opts.register,
+      signer: signerFor(keys),
+      ...(opts.now ? { now: opts.now } : {}),
+      ...(opts.random ? { random: opts.random } : {}),
+    });
+  }
+
+  /** A new facility, with its own key. */
+  static create(opts: NodeOptions): FacilityNode {
+    const keys = generateKeyPair(`${opts.register}#log-signing`);
+    const node = new FacilityNode(opts, keys);
+    node.save();
+    return node;
+  }
+
+  /** An existing one, from its own directory. */
+  static open(opts: NodeOptions): FacilityNode {
+    const state = read<Persisted>(statePath(opts.dir));
+    if (!state) throw new Error(`no register at ${opts.dir}`);
+    const keys: KeyPair = {
+      verificationMethod: state.keys.verificationMethod,
+      privateKey: createPrivateKey(state.keys.privateKeyPem),
+      publicKey: createPublicKey(state.keys.publicKeyPem),
+    };
+    const node = new FacilityNode({ ...opts, register: state.register }, keys);
+    node.#replay(state);
+    return node;
+  }
+
+  get registerObject(): Register { return this.#reg; }
+  get entries(): readonly Entry[] { return this.#reg.entries; }
+  get heads(): readonly Head[] { return this.#heads; }
+  get verificationMethod(): string { return this.#keys.verificationMethod; }
+  get publicKey() { return this.#keys.publicKey; }
+
+  /**
+   * Replay the persisted entries through the register.
+   *
+   * Deliberately a replay rather than a restore: reloading a book runs it back
+   * through the same operations and the same refusals, so a file edited by hand
+   * fails to load rather than loading as a valid register.
+   */
+  #replay(state: Persisted): void {
+    for (const e of state.entries) {
+      const nonce = state.nonces[String(e.sequence)];
+      const secret = state.secrets[String(e.sequence)];
+      this.#reg.restore(e, nonce ? fromHex(nonce) : undefined,
+                        secret ? fromHex(secret) : undefined);
+    }
+    this.#heads = state.heads as Head[];
+  }
+
+  save(): void {
+    const nonces: Record<string, string> = {};
+    const secrets: Record<string, string> = {};
+    for (const e of this.#reg.entries) {
+      const n = this.#reg.nonceOf(e.sequence);
+      if (n) nonces[String(e.sequence)] = toHex(n);
+      const s = this.#reg.secretOf(e.sequence);
+      if (s) secrets[String(e.sequence)] = toHex(s);
+    }
+    const state: Persisted = {
+      register: this.register,
+      entries: this.#reg.entries,
+      nonces, secrets,
+      heads: this.#heads,
+      keys: {
+        verificationMethod: this.#keys.verificationMethod,
+        privateKeyPem: this.#keys.privateKey.export({ type: "pkcs8", format: "pem" }).toString(),
+        publicKeyPem: this.#keys.publicKey.export({ type: "spki", format: "pem" }).toString(),
+      },
+    };
+    write(statePath(this.dir), state);
+  }
+
+  /**
+   * Sign the current head and keep it in the chain.
+   *
+   * A witness is handed the statement and a way to ask for the consistency
+   * proof it needs, because only the witness knows which size it last signed.
+   * The node serves that proof over sizes and roots, which is all a witness is
+   * ever shown.
+   */
+  seal(countersignWith?: Countersigner): Head {
+    const s = this.#reg.head();
+    let head = signHead(s, signerFor(this.#keys));
+    if (countersignWith) {
+      const leaves = this.#reg.leaves();
+      head = countersign(head, countersignWith(s, (from: number) =>
+        consistencyProof(leaves, from, s.treeSize).map(toHex)));
+    }
+    this.#heads.push(head);
+    this.save();
+    return head;
+  }
+
+  receiptFor(sequence: number): Receipt {
+    const head = this.#heads[this.#heads.length - 1] ?? this.seal();
+    return issueReceipt(this.#reg, sequence, head);
+  }
+
+  bundle(): PeriodBundle {
+    const head = this.#heads[this.#heads.length - 1] ?? this.seal();
+    const allocations = this.#reg.entries
+      .filter((e) => e.type === "allocation")
+      .map((e) => e.sequence);
+    return periodBundle(this.#reg, head, allocations, this.#now());
+  }
+
+  auditReport(resolveExtra: readonly KeyPair[] = []): AuditReport {
+    return audit(auditInputFrom(this.#reg, this.#heads),
+                 staticResolver([this.#keys, ...resolveExtra]));
+  }
+
+  // ------------------------------------------------------------- publication
+  /**
+   * The static surface, laid out as the discovery design specifies.
+   *
+   * Public entries only. A linkset says where to look and carries no weight of
+   * its own, which is why nothing here is signed except the things that were
+   * already signed when they were written.
+   */
+  publish(root: string, origin: string): string[] {
+    const written: string[] = [];
+    const put = (rel: string, value: unknown) => {
+      write(join(root, rel), value);
+      written.push(rel);
+    };
+
+    put(".well-known/did.json", {
+      id: this.register,
+      verificationMethod: [{
+        id: this.#keys.verificationMethod,
+        type: "Ed25519VerificationKey2020",
+        controller: this.register,
+        publicKeyPem: this.#keys.publicKey.export({ type: "spki", format: "pem" }).toString(),
+      }],
+      assertionMethod: [this.#keys.verificationMethod],
+    });
+
+    for (const h of this.#heads) put(`heads/${h.treeSize}.json`, h);
+    const latest = this.#heads[this.#heads.length - 1];
+    if (latest) put("heads/latest.json", latest);
+
+    const publicEntries = this.#reg.entries.filter(
+      (e) => e.type === "sum-root" || e.type === "list-commitment");
+    for (const e of publicEntries) put(`entries/${e.sequence}.json`, e);
+
+    put("linkset.json", {
+      anchor: origin,
+      links: [
+        { rel: "volumetric-register", href: this.register },
+        { rel: "register-head", href: `${origin}/heads/latest.json` },
+        ...publicEntries.map((e) => ({
+          rel: e.type === "sum-root" ? "sum-root" : "list-commitment",
+          href: `${origin}/entries/${e.sequence}.json`,
+          ...(e.attribute[0] ? { attribute: e.attribute[0] } : {}),
+        })),
+      ],
+    });
+    return written;
+  }
+}

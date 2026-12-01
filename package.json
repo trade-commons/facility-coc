@@ -1,0 +1,17 @@
+{
+  "name": "facility-coc",
+  "version": "0.0.1",
+  "description": "A facility node: one register on disk, the operations that write to it, and the static surface it publishes.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "bin": { "facility": "./dist/src/cli.js" },
+  "exports": { ".": "./dist/src/index.js" },
+  "scripts": {
+    "build": "tsc",
+    "test": "tsc && node --test \"dist/test/*.test.js\"",
+    "clean": "rm -rf dist"
+  },
+  "dependencies": { "volumetric-accounting": "link:../volumetric-accounting" },
+  "devDependencies": { "typescript": "^5.7.0", "@types/node": "^22.10.0" }
+}
