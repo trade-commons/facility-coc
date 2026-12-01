@@ -223,8 +223,7 @@ function main(argv: string[]): void {
             counterparty: v.to, shipmentId: v.shipment,
           });
       n.save();
-      const head = n.heads[n.heads.length - 1] ?? n.seal();
-      write(v.out, withVolumetricProof(event, n, e.sequence, head));
+      write(v.out, withVolumetricProof(event, n, e.sequence, n.headCovering(e.sequence)));
       process.stdout.write(`#${e.sequence} allocation ${e.quantity} ${e.unit} to ${v.to}\n${v.out}\n`);
       return;
     }

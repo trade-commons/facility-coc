@@ -160,9 +160,20 @@ export class FacilityNode {
     return head;
   }
 
+  /**
+   * The latest head that covers an entry, sealing a new one if none does.
+   *
+   * A head signed before the entry existed cannot carry an inclusion proof for
+   * it, and asking for one is a refusal rather than a smaller proof. Sealing
+   * within a period is allowed, so the honest answer is to seal.
+   */
+  headCovering(sequence: number): Head {
+    const latest = this.#heads[this.#heads.length - 1];
+    return latest && latest.treeSize >= sequence ? latest : this.seal();
+  }
+
   receiptFor(sequence: number): Receipt {
-    const head = this.#heads[this.#heads.length - 1] ?? this.seal();
-    return issueReceipt(this.#reg, sequence, head);
+    return issueReceipt(this.#reg, sequence, this.headCovering(sequence));
   }
 
   bundle(): PeriodBundle {

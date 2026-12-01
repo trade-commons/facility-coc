@@ -157,3 +157,37 @@ test("the bundle carries what the event could not", () => {
   assert.equal(r.sumPaths?.length, 1, "and so does the total");
   assert.equal(r.sumPaths![0]!.total, 100);
 });
+
+test("a second despatch does not get a proof against the first head", () => {
+  // The head signed at the first shipment cannot carry an inclusion proof for
+  // an entry appended after it. Reusing it was a bug waiting for a facility
+  // that ships twice in a period, which is every facility.
+  const node = smelter();
+  const sequences: number[] = [];
+  for (const n of [1, 2]) {
+    const passport = issuePassport(node, {
+      batch: `b${n}0`, product: "Copper cathode", quantity: 50, unit: "TNE",
+      issuedAt: "2026-02-14T00:00:00Z", claims: [{ attribute: CERT, massFraction: 1 }],
+    });
+    const entry = node.registerObject.allocateDerived({
+      attribute: CERT, volume: 50, fraction: 1, unit: "TNE",
+      counterparty: "did:web:buyer.example.jp", shipmentId: `urn:uuid:rep-${n}`,
+      passport: refTo(passport),
+    });
+    node.save();
+    sequences.push(entry.sequence);
+    const event = withVolumetricProof(
+      issueEvent(node, { shipmentId: `urn:uuid:rep-${n}`, quantity: 50, unit: "TNE",
+                         passport: refTo(passport), destination: "did:web:buyer.example.jp",
+                         occurredAt: "2026-02-14T03:00:00Z" }) as Record<string, unknown>,
+      node, entry.sequence, node.headCovering(entry.sequence));
+
+    const resolve = staticResolver([
+      { verificationMethod: node.verificationMethod, publicKey: node.publicKey,
+        privateKey: node.publicKey } as unknown as KeyPair]);
+    const check = verifyReceipt(proofFrom(event)!, resolve);
+    assert.ok(check.leafRebuilds && check.foldsToHead, `shipment ${n} does not prove`);
+  }
+  assert.notEqual(sequences[0], sequences[1]);
+  assert.ok(node.heads.length >= 2, "and the second one needed a head of its own");
+});
