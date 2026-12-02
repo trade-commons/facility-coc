@@ -17,6 +17,8 @@ export interface Persisted {
   readonly nonces: Readonly<Record<string, string>>;
   readonly secrets: Readonly<Record<string, string>>;
   readonly heads: readonly unknown[];
+  /** The passports this facility issued, which it holds like any other issuer. */
+  readonly passports?: readonly unknown[];
   readonly keys: { readonly verificationMethod: string; readonly privateKeyPem: string;
                    readonly publicKeyPem: string };
 }

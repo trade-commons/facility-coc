@@ -14,6 +14,7 @@ import {
   type PeriodBundle, type Receipt,
 } from "volumetric-accounting";
 import { read, statePath, write, type Persisted } from "./store.js";
+import { issueFacilityRecord } from "./credentials.js";
 
 /** How a witness is asked: the statement, and a way to fetch the proof it needs. */
 export type Countersigner = (
@@ -56,6 +57,7 @@ export class FacilityNode {
   #reg: Register;
   #keys: KeyPair;
   #heads: Head[] = [];
+  #passports: Record<string, unknown>[] = [];
   #now: () => string;
 
   private constructor(opts: NodeOptions, keys: KeyPair) {
@@ -96,6 +98,20 @@ export class FacilityNode {
   get registerObject(): Register { return this.#reg; }
   get entries(): readonly Entry[] { return this.#reg.entries; }
   get heads(): readonly Head[] { return this.#heads; }
+
+  /**
+   * The passports this facility has issued.
+   *
+   * A facility holds its own, the way it holds its own book. They are public
+   * in the sense that a buyer is handed one and a movement event points at the
+   * batch it describes, so the published surface serves them.
+   */
+  get passports(): readonly Record<string, unknown>[] { return this.#passports; }
+
+  rememberPassport(dpp: Record<string, unknown>): void {
+    const id = dpp["id"];
+    if (!this.#passports.some((d) => d["id"] === id)) this.#passports.push(dpp);
+  }
   get verificationMethod(): string { return this.#keys.verificationMethod; }
   get publicKey() { return this.#keys.publicKey; }
 
@@ -114,6 +130,7 @@ export class FacilityNode {
                         secret ? fromHex(secret) : undefined);
     }
     this.#heads = state.heads as Head[];
+    this.#passports = (state.passports ?? []) as Record<string, unknown>[];
   }
 
   save(): void {
@@ -130,6 +147,7 @@ export class FacilityNode {
       entries: this.#reg.entries,
       nonces, secrets,
       heads: this.#heads,
+      passports: this.#passports,
       keys: {
         verificationMethod: this.#keys.verificationMethod,
         privateKeyPem: this.#keys.privateKey.export({ type: "pkcs8", format: "pem" }).toString(),
@@ -215,10 +233,25 @@ export class FacilityNode {
       assertionMethod: [this.#keys.verificationMethod],
     });
 
-    // What a facility is, which is public and is what a facility record carries.
-    // Without it nobody can draw the chain at all, because nothing else on the
-    // surface says whether this is a mine or a battery plant.
-    if (record) put("facility.json", { id: this.register, ...record });
+    // What a facility is, and what its book came to over the period, as the
+    // facility record the protocol already has. Nothing else on the surface
+    // says whether this is a mine or a battery plant.
+    if (record) {
+      put("facility-record.json",
+          issueFacilityRecord(this, { ...record, issuedAt: this.#now() }));
+    }
+
+    // The passports this facility issued, served at the path their product
+    // IRIs resolve to, so a movement event's quantityList leads to the batch
+    // it describes rather than to a dead reference.
+    const passportPaths: string[] = [];
+    for (const dpp of this.#passports) {
+      const subject = dpp["credentialSubject"] as Record<string, unknown>;
+      const path = String(subject["id"] ?? "").replace(/^https?:\/\/[^/]+\//, "");
+      if (!path) continue;
+      put(`${path}.json`, dpp);
+      passportPaths.push(path);
+    }
 
     for (const h of this.#heads) put(`heads/${h.treeSize}.json`, h);
     const latest = this.#heads[this.#heads.length - 1];
@@ -232,7 +265,10 @@ export class FacilityNode {
       anchor: origin,
       links: [
         { rel: "volumetric-register", href: this.register },
-        ...(record ? [{ rel: "facility-record", href: `${origin}/facility.json` }] : []),
+        ...(record ? [{ rel: "facility-record", href: `${origin}/facility-record.json` }] : []),
+        ...passportPaths.map((path) => ({
+          rel: "product-passport", href: `${origin}/${path}.json`,
+        })),
         { rel: "register-head", href: `${origin}/heads/latest.json` },
         ...publicEntries.map((e) => ({
           rel: e.type === "sum-root" ? "sum-root" : "list-commitment",

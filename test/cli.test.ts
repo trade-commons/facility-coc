@@ -104,8 +104,11 @@ test("ship issues the event, derives the figure and attaches the proof", () => {
   assert.match(printed, /unclaimed 600/, "and the rest of the volume is in the book too");
 
   const event = JSON.parse(readFileSync(file, "utf8"));
-  assert.equal(event.credentialSubject.quantity.value, 1000, "the event moves the volume");
-  assert.ok(event.credentialSubject.volumetricProof, "with the proof attached");
+  const ev = event.credentialSubject[0];
+  assert.equal(ev.quantityList[0].quantity, 1000, "the event moves the volume");
+  assert.equal(ev.bizTransactionList[0].bizTransaction, "urn:uuid:9",
+    "and quotes the despatch advice the buyer will quote back");
+  assert.ok(ev.volumetricProof, "with the proof attached");
   assert.ok(!JSON.stringify(event).includes("leafSecret"),
     "and without the secret, because an event gets forwarded");
   seal(w, s);

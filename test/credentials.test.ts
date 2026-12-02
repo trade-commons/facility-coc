@@ -47,18 +47,24 @@ test("a passport states a fraction, an event states a volume, neither states the
   });
   const event = issueEvent(node, {
     shipmentId: "urn:uuid:4417", quantity: 1000, unit: "TNE",
-    passport: refTo(passport), destination: "did:web:buyer.example.jp",
-    occurredAt: "2026-02-14T03:00:00Z",
+    passport: refTo(passport), product: "Copper cathode", batch: "cathode-2026q1-b14",
+    destination: "did:web:buyer.example.jp", occurredAt: "2026-02-14T03:00:00Z",
   });
 
   assert.equal(passport.credentialSubject.idGranularity, "batch",
     "mass balance needs batch granularity, or binding the digest pins nothing");
   const claim = passport.credentialSubject.performanceClaim[0]!;
   assert.equal(claim.claimedPerformance[0]!.value, 0.4);
-  assert.equal(event.credentialSubject.quantity.value, 1000);
+  const ev = event.credentialSubject[0]!;
+  assert.equal(ev.quantityList[0]!.quantity, 1000);
+  assert.equal(ev.bizStep, "shipping");
+  assert.equal(ev.bizTransactionList[0]!.bizTransaction, "urn:uuid:4417",
+    "the despatch advice both sides quote, with the entropy that makes it an edge token");
+  assert.equal(ev.quantityList[0]!.epcClass, passport.credentialSubject.id,
+    "the volume is stated against the batch the passport describes");
   assert.ok(!JSON.stringify(event).includes("0.4"),
     "the event carries no attributed figure: that is derived, not moved");
-  assert.equal(event.credentialSubject.product.digestMultibase, digestOf(passport));
+  assert.equal(ev.product.digestMultibase, digestOf(passport));
 
   // and the attributed figure follows from the two
   assert.equal(attributedQuantity(0.4, 1000), 400);
@@ -72,6 +78,7 @@ test("the entry binds both documents, so the facility's own book commits to them
   });
   const event = issueEvent(node, {
     shipmentId: "urn:uuid:1", quantity: 500, unit: "TNE", passport: refTo(passport),
+    product: "Copper cathode", batch: "b1",
     destination: "did:web:buyer.example.jp", occurredAt: "2026-02-14T03:00:00Z",
   });
   const { claim: entry } = node.registerObject.allocateDerived({
@@ -117,7 +124,8 @@ test("the proof rides on the event, and the secret does not", () => {
   const head = node.seal((s, proofFrom_) => witness.countersign(s, proofFrom_));
   const event = withVolumetricProof(
     issueEvent(node, { shipmentId: "urn:uuid:2", quantity: 100, unit: "TNE",
-                       passport: refTo(passport), destination: "did:web:buyer.example.jp",
+                       passport: refTo(passport), product: "Copper cathode", batch: "b2",
+                       destination: "did:web:buyer.example.jp",
                        occurredAt: "2026-02-14T03:00:00Z" }) as Record<string, unknown>,
     node, entry.sequence, head);
 
@@ -178,7 +186,8 @@ test("a second despatch does not get a proof against the first head", () => {
     sequences.push(entry.sequence);
     const event = withVolumetricProof(
       issueEvent(node, { shipmentId: `urn:uuid:rep-${n}`, quantity: 50, unit: "TNE",
-                         passport: refTo(passport), destination: "did:web:buyer.example.jp",
+                         passport: refTo(passport), product: "Copper cathode", batch: `b${n}0`,
+                         destination: "did:web:buyer.example.jp",
                          occurredAt: "2026-02-14T03:00:00Z" }) as Record<string, unknown>,
       node, entry.sequence, node.headCovering(entry.sequence));
 

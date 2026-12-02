@@ -211,10 +211,13 @@ function main(argv: string[]): void {
       }
       const doc = JSON.parse(readFileSync(v.passport, "utf8"));
       const passport = refTo(doc);
+      const subject = doc.credentialSubject ?? {};
       const volume = num(v.quantity, "--quantity");
       const event = issueEvent(n, {
         shipmentId: v.shipment, quantity: volume, unit: v.unit ?? "TNE",
-        passport, destination: v.to, occurredAt: new Date().toISOString(),
+        passport, product: String(subject.name ?? "product"),
+        batch: String(subject.batchNumber ?? v.batch ?? "batch"),
+        destination: v.to, occurredAt: new Date().toISOString(),
       }) as unknown as Record<string, unknown>;
       const split = attribute.length
         ? n.registerObject.allocateDerived({

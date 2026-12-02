@@ -50,15 +50,23 @@ the claim the whole design makes and it is cheap to check.
 
 ## What a facility emits
 
-`credentials.ts` issues the two documents the protocol already has, and no third one.
+`credentials.ts` issues the three documents the protocol already has, and no fourth one.
 
 A **passport** says what is claimed of a product, at batch granularity. Batch and not model,
 deliberately: under mass balance the fraction is a fact about this batch drawn from this pool, and
 binding the digest of a model-level document pins nothing about a consignment.
 
-An **event** says how much moved, between whom, of which batch. It carries no attributed figure,
-because that is the product of the passport's fraction and the event's volume and belongs to
-neither.
+An **event** says how much moved, between whom, of which batch. It is an EPCIS object event with a
+`shipping` business step, the volume in `quantityList` against the batch identifier the passport is
+about, and the despatch advice in `bizTransactionList` carrying the high-entropy value both sides
+quote. It carries no attributed figure, because that is the product of the passport's fraction and
+the event's volume and belongs to neither.
+
+A **facility record** says what the facility is and what its book came to over the period. Everything
+volumetric in it is derived from the register rather than passed in, which is what makes it a
+statement about the book rather than a second copy of it: the declared method and witness set, the
+period's closing head, the commitment behind each published total, and the inbound commitment with
+its evidence profile. A reader who ignores all four still has an ordinary facility record.
 
 There is no receipt credential. The proof rides on the event as an extension, and it carries only
 what exists at the moment of movement: the entry, its nonce, the inclusion proof and the signed
