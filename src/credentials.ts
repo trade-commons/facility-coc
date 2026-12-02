@@ -67,8 +67,14 @@ export function productIri(node: FacilityNode, product: string, batch: string): 
 export function issuePassport(node: FacilityNode, p: {
   readonly batch: string;
   readonly product: string;
-  readonly quantity: number;
-  readonly unit: string;
+  /**
+   * The basis the claimed fractions are stated on.
+   *
+   * A share of a batch is a share of something measured. Two thirds by gross
+   * weight and two thirds by contained dry metal are different claims, so the
+   * basis travels with the fraction. No mass does: how much moved is the
+   * movement event's business.
+   */
   readonly massBasis?: string;
   readonly claims: readonly ClaimedFraction[];
   readonly issuedAt: string;
@@ -91,8 +97,6 @@ export function issuePassport(node: FacilityNode, p: {
       batchNumber: p.batch,
       idGranularity: "batch",
       producedAtFacility: node.register,
-      dimensions: { weight: { value: p.quantity, unit: p.unit } },
-      ...(p.massBasis ? { massBasis: p.massBasis } : {}),
       performanceClaim: p.claims.map((c) => ({
         type: ["Claim"],
         id: `${origin}/claim/${p.batch}/${slug(c.attribute)}`,
@@ -108,6 +112,7 @@ export function issuePassport(node: FacilityNode, p: {
           // attributed quantity is derived from. A fraction, hence C62.
           value: c.massFraction,
           unit: "C62",
+          ...(p.massBasis ? { massBasis: p.massBasis } : {}),
         }],
       })),
     },

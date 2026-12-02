@@ -52,9 +52,16 @@ the claim the whole design makes and it is cheap to check.
 
 `credentials.ts` issues the three documents the protocol already has, and no fourth one.
 
-A **passport** says what is claimed of a product, at batch granularity. Batch and not model,
-deliberately: under mass balance the fraction is a fact about this batch drawn from this pool, and
-binding the digest of a model-level document pins nothing about a consignment.
+A **passport** says what is claimed of a product, at batch granularity, and states no quantity at
+all. Batch and not model, deliberately: under mass balance the fraction is a fact about this batch
+drawn from this pool, and binding the digest of a model-level document pins nothing about a
+consignment.
+
+Qualities only is a rule rather than an omission. A passport that also stated the batch tonnage
+would let a reader compute the attributed figure from the passport alone, and a batch is not a
+consignment: the claim covers a share of the batch, and how much of it moved is the event's
+business. What does travel with the fraction is the basis it is stated on, since two thirds by gross
+weight and two thirds by contained dry metal are different claims.
 
 An **event** says how much moved, between whom, of which batch. It is an EPCIS object event with a
 `shipping` business step, the volume in `quantityList` against the batch identifier the passport is

@@ -157,8 +157,6 @@ function main(argv: string[]): void {
       const doc = issuePassport(n, {
         batch: v.batch,
         product: v.product ?? "unnamed product",
-        quantity: num(v.quantity, "--quantity"),
-        unit: v.unit ?? "TNE",
         ...(v.basis ? { massBasis: v.basis } : {}),
         issuedAt: new Date().toISOString(),
         claims: v.attribute

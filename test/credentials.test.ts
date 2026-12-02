@@ -41,7 +41,7 @@ function smelter() {
 test("a passport states a fraction, an event states a volume, neither states the product", () => {
   const node = smelter();
   const passport = issuePassport(node, {
-    batch: "cathode-2026q1-b14", product: "Copper cathode", quantity: 1000, unit: "TNE",
+    batch: "cathode-2026q1-b14", product: "Copper cathode",
     massBasis: "contained-dry", issuedAt: "2026-02-14T00:00:00Z",
     claims: [{ attribute: CERT, massFraction: 0.4 }],
   });
@@ -73,7 +73,7 @@ test("a passport states a fraction, an event states a volume, neither states the
 test("the entry binds both documents, so the facility's own book commits to them", () => {
   const node = smelter();
   const passport = issuePassport(node, {
-    batch: "b1", product: "Copper cathode", quantity: 500, unit: "TNE",
+    batch: "b1", product: "Copper cathode",
     issuedAt: "2026-02-14T00:00:00Z", claims: [{ attribute: CERT, massFraction: 0.5 }],
   });
   const event = issueEvent(node, {
@@ -96,7 +96,7 @@ test("the entry binds both documents, so the facility's own book commits to them
 
   // the substitution the digests exist to stop
   const swapped = issuePassport(node, {
-    batch: "b1", product: "Copper cathode", quantity: 500, unit: "TNE",
+    batch: "b1", product: "Copper cathode",
     issuedAt: "2026-02-14T00:00:00Z", claims: [{ attribute: CERT, massFraction: 0.95 }],
   });
   assert.equal(swapped.id, passport.id, "same address");
@@ -112,7 +112,7 @@ test("the entry binds both documents, so the facility's own book commits to them
 test("the proof rides on the event, and the secret does not", () => {
   const node = smelter();
   const passport = issuePassport(node, {
-    batch: "b2", product: "Copper cathode", quantity: 100, unit: "TNE",
+    batch: "b2", product: "Copper cathode",
     issuedAt: "2026-02-14T00:00:00Z", claims: [{ attribute: CERT, massFraction: 1 }],
   });
   const { claim: entry } = node.registerObject.allocateDerived({
@@ -148,7 +148,7 @@ test("the proof rides on the event, and the secret does not", () => {
 test("the bundle carries what the event could not", () => {
   const node = smelter();
   const passport = issuePassport(node, {
-    batch: "b3", product: "Copper cathode", quantity: 100, unit: "TNE",
+    batch: "b3", product: "Copper cathode",
     issuedAt: "2026-02-14T00:00:00Z", claims: [{ attribute: CERT, massFraction: 1 }],
   });
   node.registerObject.allocateDerived({
@@ -174,7 +174,7 @@ test("a second despatch does not get a proof against the first head", () => {
   const sequences: number[] = [];
   for (const n of [1, 2]) {
     const passport = issuePassport(node, {
-      batch: `b${n}0`, product: "Copper cathode", quantity: 50, unit: "TNE",
+      batch: `b${n}0`, product: "Copper cathode",
       issuedAt: "2026-02-14T00:00:00Z", claims: [{ attribute: CERT, massFraction: 1 }],
     });
     const { claim: entry } = node.registerObject.allocateDerived({
@@ -199,4 +199,31 @@ test("a second despatch does not get a proof against the first head", () => {
   }
   assert.notEqual(sequences[0], sequences[1]);
   assert.ok(node.heads.length >= 2, "and the second one needed a head of its own");
+});
+
+test("a passport states qualities and no quantity at all", () => {
+  // The division only works if it is kept. A passport that also stated the
+  // batch tonnage would let a reader compute the attributed figure from the
+  // passport alone, which is the confusion the split exists to remove: a batch
+  // is not a consignment, and how much moved is the event's business.
+  const node = smelter();
+  const passport = issuePassport(node, {
+    batch: "b-qualities", product: "Copper cathode", massBasis: "contained-dry",
+    issuedAt: "2026-02-14T00:00:00Z",
+    claims: [{ attribute: CERT, massFraction: 0.75 }],
+  });
+  const subject = passport.credentialSubject as Record<string, unknown>;
+  assert.equal(subject["dimensions"], undefined, "no weight on the passport");
+  assert.ok(!("mass" in subject), "and no mass either");
+
+  const claim = (subject["performanceClaim"] as Record<string, unknown>[])[0]!;
+  const performance = (claim["claimedPerformance"] as Record<string, unknown>[])[0]!;
+  assert.equal(performance["value"], 0.75);
+  assert.equal(performance["unit"], "C62", "a fraction, not a tonnage");
+  assert.equal(performance["massBasis"], "contained-dry",
+    "the basis travels with the fraction, because a share of a batch is a share of something measured");
+
+  // Nothing anywhere in it is a quantity of material.
+  assert.ok(!/TNE|KGM/.test(JSON.stringify(passport)),
+    "a mass unit anywhere in a passport is the thing this test exists to catch");
 });
