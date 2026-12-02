@@ -265,7 +265,7 @@ export function issueFacilityRecord(node: FacilityNode, p: FacilityProfile & {
     ? node.heads.find((h) => h.treeSize >= closed.to) ?? node.heads[node.heads.length - 1]
     : node.heads[node.heads.length - 1];
   const sumRoots = reg.entries.filter((e) => e.type === "sum-root");
-  const list = [...reg.entries].reverse().find((e) => e.type === "list-commitment");
+  const lists = reg.entries.filter((e) => e.type === "list-commitment");
   const period = open?.balancingPeriod;
 
   return {
@@ -353,16 +353,17 @@ export function issueFacilityRecord(node: FacilityNode, p: FacilityProfile & {
 
       // What came in, split by how well evidenced it was. The weaker claim is
       // the credible one, and nothing else in the model lets a facility make it.
-      ...(list?.list ? {
-        inboundCommitment: {
-          listCommitment: `${node.register}#${list.sequence}`,
+      ...(lists.length ? {
+        inboundCommitment: lists.map((e) => ({
+          listCommitment: `${node.register}#${e.sequence}`,
+          ...(e.attribute[0] ? { attribute: e.attribute[0] } : {}),
           ...(period ? {
             applicablePeriod: {
               startDate: period.from.slice(0, 10), endDate: period.to.slice(0, 10),
             },
           } : {}),
-          ...list.list,
-        },
+          ...e.list,
+        })),
       } : {}),
     },
   };

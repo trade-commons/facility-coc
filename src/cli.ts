@@ -294,15 +294,19 @@ function main(argv: string[]): void {
     }
     case "close": {
       const n = node(dir);
-      const { sumRoots, listCommitment } = n.registerObject.closePeriod();
+      const { sumRoots, listCommitments } = n.registerObject.closePeriod();
       n.save();
       for (const sr of sumRoots) {
         process.stdout.write(`#${sr.sequence} sum-root ${sr.attribute[0]} total ${sr.sumRoot!.total} ` +
           `over ${sr.sumRoot!.leafCount} leaves\n`);
       }
-      process.stdout.write(`#${listCommitment.sequence} list-commitment ` +
-        `${listCommitment.list!.leafCount} deliveries, ` +
-        `${listCommitment.list!.evidenceProfile.typedIn} typed in\n`);
+      for (const lc of listCommitments) {
+        process.stdout.write(`#${lc.sequence} list-commitment ` +
+          `${lc.attribute[0] ?? "unattributed"} ` +
+          `${lc.list!.quantity ?? "?"} ${lc.list!.unit ?? ""} over ` +
+          `${lc.list!.leafCount} deliveries, ` +
+          `${lc.list!.evidenceProfile.typedIn} typed in\n`);
+      }
       return;
     }
     case "publish": {
