@@ -16,7 +16,12 @@ import {
 import { read, statePath, write, type Persisted } from "./store.js";
 import { issueFacilityRecord } from "./credentials.js";
 
-/** How a witness is asked: the statement, and a way to fetch the proof it needs. */
+/**
+ * How a witness is asked: the statement, and a way to fetch the proof it needs.
+ *
+ * `seal` takes one or several. Several produce one head carrying one proof each,
+ * which is what the declared witness set means.
+ */
 export type Countersigner = (
   statement: Head extends never ? never : ReturnType<Register["head"]>,
   proofFrom: (fromSize: number) => string[],
@@ -165,13 +170,21 @@ export class FacilityNode {
    * The node serves that proof over sizes and roots, which is all a witness is
    * ever shown.
    */
-  seal(countersignWith?: Countersigner): Head {
+  seal(countersignWith?: Countersigner | readonly Countersigner[]): Head {
     const s = this.#reg.head();
     let head = signHead(s, signerFor(this.#keys));
-    if (countersignWith) {
+    // Every witness countersigns the one head, rather than each getting a head
+    // of its own. `countersign` accumulates, so a caller that sealed once per
+    // witness would leave no single head carrying the full set, and a holder
+    // checking that the declared witnesses all signed could not do it from any
+    // one of them.
+    const witnesses = countersignWith === undefined
+      ? []
+      : Array.isArray(countersignWith) ? countersignWith : [countersignWith as Countersigner];
+    if (witnesses.length > 0) {
       const leaves = this.#reg.leaves();
-      head = countersign(head, countersignWith(s, (from: number) =>
-        consistencyProof(leaves, from, s.treeSize).map(toHex)));
+      const proofFrom = (from: number) => consistencyProof(leaves, from, s.treeSize).map(toHex);
+      for (const w of witnesses) head = countersign(head, w(s, proofFrom));
     }
     this.#heads.push(head);
     this.save();

@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   createPublicKey, generateKeyPair, signerFor, staticResolver, verifyReceipt,
-  verifyBundle, Witness, type AttributeRule, type KeyPair,
+  verifyBundle, verifyProof, Witness, type AttributeRule, type KeyPair,
 } from "volumetric-accounting";
 import { FacilityNode } from "../src/node.js";
 
@@ -215,4 +215,41 @@ test("the node audits itself clean", () => {
   node.seal((s, proofFrom) => witness.countersign(s, proofFrom));
   const report = node.auditReport([witnessKey]);
   assert.deepEqual(report.findings, [], JSON.stringify(report.findings, null, 1));
+});
+
+test("several witnesses countersign one head, not a head each", () => {
+  const secondKey = generateKeyPair("did:webvh:witness.example.cl:aggregator#sig-2026");
+  const second = new Witness(signerFor(secondKey));
+  const node = smelter();
+
+  const head = node.seal([
+    (s, proofFrom) => witness.countersign(s, proofFrom),
+    (s, proofFrom) => second.countersign(s, proofFrom),
+  ]);
+
+  // Asking each witness in turn used to mean a `seal` each, which re-signs the
+  // statement and appends a new head, so the proofs landed on different heads
+  // and no single one carried the set a holder was told to expect.
+  assert.equal(node.heads.length, 1, "one seal, one head");
+  assert.deepEqual(
+    head.witnessProofs.map((p) => p.verificationMethod).sort(),
+    [witnessKey.verificationMethod, secondKey.verificationMethod].sort());
+
+  const resolve = staticResolver([witnessKey, secondKey]);
+  for (const p of head.witnessProofs) {
+    assert.ok(verifyProof(head, p, resolve), `${p.verificationMethod} signed the head it sits on`);
+  }
+});
+
+test("a single countersigner still works, and the same witness twice is not two proofs", () => {
+  const node = smelter();
+  const head = node.seal((s, proofFrom) => witness.countersign(s, proofFrom));
+  assert.equal(head.witnessProofs.length, 1, "the one-witness form is unchanged");
+
+  const again = smelter();
+  const twice = again.seal([
+    (s, proofFrom) => witness.countersign(s, proofFrom),
+    (s, proofFrom) => witness.countersign(s, proofFrom),
+  ]);
+  assert.equal(twice.witnessProofs.length, 1, "countersign is idempotent per verification method");
 });
