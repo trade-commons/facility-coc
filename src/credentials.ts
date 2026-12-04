@@ -19,6 +19,11 @@ export interface DocumentRef {
   readonly digestMultibase: string;
 }
 
+/** A document named rather than bound. See `nameOf`. */
+export interface EventRef {
+  readonly id: string;
+}
+
 /** The digest that binds a document, over its canonical form. */
 export function digestOf(credential: unknown): string {
   const bytes = new TextEncoder().encode(canonicalise(JSON.parse(JSON.stringify(credential))));
@@ -27,6 +32,17 @@ export function digestOf(credential: unknown): string {
 
 export function refTo(credential: { id: string }): DocumentRef {
   return { id: credential.id, digestMultibase: digestOf(credential) };
+}
+
+/**
+ * Name a document without binding it.
+ *
+ * For an event, where a digest would be both unverifiable and circular: the
+ * event carries the volumetric proof, the proof carries the entry, and the
+ * entry references the event. See `Entry.event` in volumetric-accounting.
+ */
+export function nameOf(credential: { id: string }): EventRef {
+  return { id: credential.id };
 }
 
 export interface ClaimedFraction {

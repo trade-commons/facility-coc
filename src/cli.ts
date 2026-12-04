@@ -15,7 +15,9 @@ import {
   type AttributeRule, type KeyPair, type Receipt, type WitnessState, type WitnessStore,
 } from "volumetric-accounting";
 import { FacilityNode } from "./node.js";
-import { digestOf, issueEvent, issuePassport, refTo, withVolumetricProof } from "./credentials.js";
+import {
+  digestOf, issueEvent, issuePassport, nameOf, refTo, withVolumetricProof,
+} from "./credentials.js";
 import { read, write } from "./store.js";
 
 const USAGE = `facility <command> [options]
@@ -222,7 +224,7 @@ function main(argv: string[]): void {
             attribute: attribute[0]!, volume,
             fraction: v.fraction ? num(v.fraction, "--fraction") : 1,
             unit: v.unit ?? "TNE", counterparty: v.to, shipmentId: v.shipment,
-            passport, event: refTo(event as unknown as { id: string }),
+            passport, event: nameOf(event as unknown as { id: string }),
             ...(v.basis ? { massBasis: v.basis } : {}),
           })
         : { claim: n.registerObject.allocate({
