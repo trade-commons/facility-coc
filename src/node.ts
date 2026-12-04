@@ -63,6 +63,7 @@ export class FacilityNode {
   #keys: KeyPair;
   #heads: Head[] = [];
   #passports: Record<string, unknown>[] = [];
+  #retained: Record<string, unknown>[] = [];
   #now: () => string;
 
   private constructor(opts: NodeOptions, keys: KeyPair) {
@@ -117,6 +118,22 @@ export class FacilityNode {
     const id = dpp["id"];
     if (!this.#passports.some((d) => d["id"] === id)) this.#passports.push(dpp);
   }
+
+  /**
+   * The documents this facility was handed and kept.
+   *
+   * Distinct from `passports`, which this facility issued. An inbound entry
+   * cites the event it arrived with by digest, and a digest says which document
+   * was meant without bringing it back: an event is never published, so if the
+   * holder does not keep it nobody can check the citation, including the holder.
+   * Retention is what turns that digest from an assertion into a check.
+   */
+  get retained(): readonly Record<string, unknown>[] { return this.#retained; }
+
+  retain(doc: Record<string, unknown>): void {
+    const id = doc["id"];
+    if (!this.#retained.some((d) => d["id"] === id)) this.#retained.push(doc);
+  }
   get verificationMethod(): string { return this.#keys.verificationMethod; }
   get publicKey() { return this.#keys.publicKey; }
 
@@ -136,6 +153,7 @@ export class FacilityNode {
     }
     this.#heads = state.heads as Head[];
     this.#passports = (state.passports ?? []) as Record<string, unknown>[];
+    this.#retained = (state.retained ?? []) as Record<string, unknown>[];
   }
 
   save(): void {
@@ -153,6 +171,7 @@ export class FacilityNode {
       nonces, secrets,
       heads: this.#heads,
       passports: this.#passports,
+      retained: this.#retained,
       keys: {
         verificationMethod: this.#keys.verificationMethod,
         privateKeyPem: this.#keys.privateKey.export({ type: "pkcs8", format: "pem" }).toString(),
@@ -216,7 +235,10 @@ export class FacilityNode {
   }
 
   auditReport(resolveExtra: readonly KeyPair[] = []): AuditReport {
-    return audit(auditInputFrom(this.#reg, this.#heads),
+    // A facility auditing itself has its retained documents to hand, so the
+    // evidence citations are checkable here. An auditor only gets the same
+    // check if the engagement copy carries them.
+    return audit(auditInputFrom(this.#reg, this.#heads, this.#retained),
                  staticResolver([this.#keys, ...resolveExtra]));
   }
 

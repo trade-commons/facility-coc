@@ -19,6 +19,14 @@ export interface Persisted {
   readonly heads: readonly unknown[];
   /** The passports this facility issued, which it holds like any other issuer. */
   readonly passports?: readonly unknown[];
+  /**
+   * The documents this facility was handed and kept.
+   *
+   * An event is never published, so an inbound entry that cites one by digest
+   * is uncheckable unless the holder retains the document. That makes retention
+   * part of the record rather than good housekeeping.
+   */
+  readonly retained?: readonly unknown[];
   readonly keys: { readonly verificationMethod: string; readonly privateKeyPem: string;
                    readonly publicKeyPem: string };
 }
