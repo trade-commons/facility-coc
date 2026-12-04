@@ -64,6 +64,7 @@ export class FacilityNode {
   #heads: Head[] = [];
   #passports: Record<string, unknown>[] = [];
   #retained: Record<string, unknown>[] = [];
+  #attestations: Record<string, unknown>[] = [];
   #now: () => string;
 
   private constructor(opts: NodeOptions, keys: KeyPair) {
@@ -134,6 +135,22 @@ export class FacilityNode {
     const id = doc["id"];
     if (!this.#retained.some((d) => d["id"] === id)) this.#retained.push(doc);
   }
+
+  /**
+   * Attestations issued about this facility, which it publishes.
+   *
+   * Separate from `retained` because the two have opposite disclosure rules.
+   * Retained documents are what a counterparty handed over, and an event names
+   * who traded with whom, so publishing them would undo the whole design. An
+   * attestation is about this facility and says nothing about its customers, so
+   * it is published: an audit nobody can fetch persuades nobody.
+   */
+  get attestations(): readonly Record<string, unknown>[] { return this.#attestations; }
+
+  attest(doc: Record<string, unknown>): void {
+    const id = doc["id"];
+    if (!this.#attestations.some((d) => d["id"] === id)) this.#attestations.push(doc);
+  }
   get verificationMethod(): string { return this.#keys.verificationMethod; }
   get publicKey() { return this.#keys.publicKey; }
 
@@ -154,6 +171,7 @@ export class FacilityNode {
     this.#heads = state.heads as Head[];
     this.#passports = (state.passports ?? []) as Record<string, unknown>[];
     this.#retained = (state.retained ?? []) as Record<string, unknown>[];
+    this.#attestations = (state.attestations ?? []) as Record<string, unknown>[];
   }
 
   save(): void {
@@ -172,6 +190,7 @@ export class FacilityNode {
       heads: this.#heads,
       passports: this.#passports,
       retained: this.#retained,
+      attestations: this.#attestations,
       keys: {
         verificationMethod: this.#keys.verificationMethod,
         privateKeyPem: this.#keys.privateKey.export({ type: "pkcs8", format: "pem" }).toString(),
@@ -291,6 +310,17 @@ export class FacilityNode {
       passportPaths.push(path);
     }
 
+    // The audit, issued about this facility by somebody else. Published because
+    // it is the only thing on the surface that an independent party signed, and
+    // the one artefact that lets a reader tell an audited book from a book.
+    const attestationPaths: string[] = [];
+    for (const a of this.#attestations) {
+      const slug = String(a["id"] ?? "").split("/").pop();
+      if (!slug) continue;
+      put(`attestations/${slug}.json`, a);
+      attestationPaths.push(`attestations/${slug}.json`);
+    }
+
     for (const h of this.#heads) put(`heads/${h.treeSize}.json`, h);
     const latest = this.#heads[this.#heads.length - 1];
     if (latest) put("heads/latest.json", latest);
@@ -308,6 +338,9 @@ export class FacilityNode {
           rel: "product-passport", href: `${origin}/${path}.json`,
         })),
         { rel: "register-head", href: `${origin}/heads/latest.json` },
+        ...attestationPaths.map((path) => ({
+          rel: "audit-attestation", href: `${origin}/${path}`,
+        })),
         ...publicEntries.map((e) => ({
           rel: e.type === "sum-root" ? "sum-root" : "list-commitment",
           href: `${origin}/entries/${e.sequence}.json`,

@@ -384,3 +384,156 @@ export function issueFacilityRecord(node: FacilityNode, p: FacilityProfile & {
     },
   };
 }
+
+/**
+ * The auditor's conformity credential over a facility's volumetric accounting.
+ *
+ * The missing half of the design. A facility publishes totals and commitments;
+ * an auditor takes an engagement copy, recomputes every entry and attests what
+ * it found. Without this credential the audit is a report in somebody's drawer,
+ * and nothing downstream can tell an audited facility from an unaudited one.
+ *
+ * It is also the only route by which a processor's output can carry audited
+ * provenance. An origin assessment covers a mine's production and travels with
+ * the material, but nobody assesses a smelter's blending; what can be assessed
+ * is whether its book reconciles, which is exactly what the audit checks.
+ *
+ * Four envelope fields carry the weight and each is a claim about the audit
+ * rather than about the facility.
+ *
+ * `assessorLevel: third-party`, because the auditor is neither the facility nor
+ * its customer. `attestationType: audit`. `assessmentLevel: unspecified`,
+ * honestly, because no scheme yet defines a volumetric audit and claiming
+ * scheme-derived would overstate what this rests on. And
+ * `evidenceSelection: cab-controlled`, which here means more than usual: the
+ * audit recomputes every entry in the book rather than sampling, so the
+ * evidence was not selected by the audited party and was not selected at all.
+ */
+export function issueAuditAttestation(
+  auditor: { readonly did: string; readonly name: string },
+  facility: { readonly did: string; readonly name: string },
+  report: {
+    readonly register: string;
+    readonly entryCount: number;
+    readonly checksRun: readonly string[];
+    readonly findings: readonly { readonly invariant: string; readonly detail: string }[];
+    readonly ok: boolean;
+  },
+  p: {
+    readonly period: { readonly from: string; readonly to: string };
+    readonly issuedAt: string;
+    readonly head: { readonly root: string; readonly treeSize: number };
+    /** The published entries the audit rested on, bound by digest. */
+    readonly evidence: readonly { readonly id: string; readonly digestMultibase: string }[];
+    readonly chainOfCustody?: { readonly method: string; readonly allocationRule?: string };
+    /** What the auditor computed, which is not what the facility published. */
+    readonly provenanceCoverage?: Record<string, unknown>;
+    /**
+     * Checks whose finding is an open question rather than a breach.
+     *
+     * Entitlement still held at the close is the standing case: whether it
+     * expires or carries forward with the stock belongs to the conformity
+     * scheme, and a register that has not been told cannot be in breach of
+     * either answer. `indeterminate` is the honest determination and the
+     * attestation carries the reason, because a credential reporting that as a
+     * failure would make an unanswered question look like a defect.
+     */
+    readonly indeterminate?: Readonly<Record<string, string>>;
+  },
+) {
+  const failed = new Set(report.findings.map((f) => f.invariant));
+  const open = p.indeterminate ?? {};
+  const id = `${auditor.did.replace(/^did:web:/, "https://")}/dcc/` +
+    `${facility.did.replace(/^did:web:/, "").split(".")[0]}-${p.period.from}`;
+  return {
+    "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vocabulary.uncefact.org/untp/0.8.0/context/",
+    ],
+    type: ["DigitalConformityCredential", "VerifiableCredential"],
+    id,
+    issuer: { type: ["Party"], id: auditor.did, name: auditor.name },
+    validFrom: p.issuedAt,
+    credentialSubject: {
+      type: ["ConformityAttestation"],
+      id: `${id}#attestation`,
+      name: `Volumetric accounting audit, ${p.period.from} to ${p.period.to}`,
+      description:
+        `Every one of ${report.checksRun.length} checks recomputed over all ` +
+        `${report.entryCount} entries of the register's own book, against the signed head at ` +
+        `tree size ${p.head.treeSize}. ` +
+        (() => {
+          const bad = [...failed].filter((n) => !open[n]).length;
+          const unresolved = [...failed].filter((n) => open[n]).length;
+          if (bad) return `${bad} check(s) failed.`;
+          if (unresolved) {
+            return `No check failed. ${unresolved} returned a question the conformity scheme has ` +
+                   `not answered, which is recorded as indeterminate rather than as a pass.`;
+          }
+          return "No check failed.";
+        })(),
+      assessorLevel: "third-party",
+      assessmentLevel: "unspecified",
+      evidenceSelection: "cab-controlled",
+      attestationType: "audit",
+      issuedToParty: { type: ["Party"], id: facility.did, name: facility.name },
+      conformityAssessment: [{
+        type: ["ConformityAssessment"],
+        id: `${id}#assessment`,
+        name: "Volumetric accounting reconciles for the balancing period",
+        assessmentDate: p.issuedAt,
+        assessedPeriod: { type: ["Period"], startDate: p.period.from, endDate: p.period.to },
+        assessedFacility: [{
+          type: ["FacilityVerification"],
+          idVerifiedByCAB: true,
+          facility: { type: ["Facility"], id: facility.did, name: facility.name },
+        }],
+        // One criterion per check, so the attestation says what was tested
+        // rather than only that something was. An attestation that reported a
+        // verdict without its criteria would be the thing this design exists to
+        // replace.
+        assessmentCriteria: report.checksRun.map((name) => ({
+          type: ["Criterion"],
+          id: `https://vocabulary.uncefact.org/untp/volumetric-accounting/0.1/check/${name}`,
+          name,
+          criteriaType: "requirement",
+          conformityTopic: [{
+            type: ["ConformityTopic"],
+            id: "https://vocabulary.uncefact.org/untp/conformity-topic/governance-provenance",
+            name: "Governance: provenance",
+          }],
+        })),
+        assessedPerformance: report.checksRun.map((name) => ({
+          type: ["Performance"],
+          determination: !failed.has(name) ? "pass" : open[name] ? "indeterminate" : "fail",
+          qualitativeFinding: !failed.has(name)
+            ? `recomputed over all ${report.entryCount} entries, no finding`
+            : open[name]
+              ? `${open[name]} Observed: ` +
+                report.findings.filter((f) => f.invariant === name)
+                  .map((f) => f.detail).join("; ")
+              : report.findings.filter((f) => f.invariant === name)
+                  .map((f) => f.detail).join("; "),
+        })),
+        // The public artefacts the audit folded to, bound by digest, so a reader
+        // can check the audit was run against the book the facility published
+        // rather than a convenient copy of it.
+        evidence: [
+          { type: ["Link"], linkName: "signed register head",
+            linkURL: `${facility.did.replace(/^did:web:/, "https://")}/heads/${p.head.treeSize}.json`,
+            linkType: "untp-head", digestMultibase: p.head.root, mediaType: "application/json" },
+          ...p.evidence.map((e) => ({
+            type: ["Link"], linkName: "published commitment", linkURL: e.id,
+            linkType: "untp-entry", digestMultibase: e.digestMultibase,
+            mediaType: "application/json",
+          })),
+        ],
+        ...(p.chainOfCustody ? { chainOfCustody: p.chainOfCustody } : {}),
+        // The auditor's own figure. A facility publishes what it believes; this
+        // is what an independent party found, and the two being separable is the
+        // point of publishing both.
+        ...(p.provenanceCoverage ? { provenanceCoverage: p.provenanceCoverage } : {}),
+      }],
+    },
+  };
+}

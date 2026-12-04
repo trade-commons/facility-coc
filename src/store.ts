@@ -27,6 +27,13 @@ export interface Persisted {
    * part of the record rather than good housekeeping.
    */
   readonly retained?: readonly unknown[];
+  /**
+   * Attestations issued about this facility, which it publishes.
+   *
+   * Opposite disclosure rule from `retained`: a retained event names a
+   * counterparty, an attestation names only this facility.
+   */
+  readonly attestations?: readonly unknown[];
   readonly keys: { readonly verificationMethod: string; readonly privateKeyPem: string;
                    readonly publicKeyPem: string };
 }
