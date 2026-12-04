@@ -16,6 +16,7 @@ import {
   verifyBundle, verifyProof, Witness, type AttributeRule, type KeyPair,
 } from "volumetric-accounting";
 import { FacilityNode } from "../src/node.js";
+import { refTo, type DocumentRef } from "../src/credentials.js";
 
 const CERT = "https://schemes.example.org/copper-mark/responsible-production";
 const RULES: AttributeRule[] = [{
@@ -26,10 +27,24 @@ const RULES: AttributeRule[] = [{
 const witnessKey = generateKeyPair("did:webvh:witness.example.th:aggregator#sig-2026");
 const witness = new Witness(signerFor(witnessKey));
 
-/** A bound passport reference, as a claim-bearing allocation now needs one. */
-function passportFor(batch: string): { id: string; digestMultibase: string } {
-  return { id: `https://example.th/dpp/${batch}`,
-           digestMultibase: "z" + createHash("sha256").update(batch).digest("base64url") };
+/**
+ * A bound passport reference, as a claim-bearing allocation now needs one.
+ *
+ * The document has to exist and the facility has to keep it, or the digest
+ * binds nothing. This helper used to return a digest over the batch name, so
+ * every claim in these tests bound a passport nothing had issued; the audit
+ * check that resolves bindings against retained documents found it at once.
+ */
+function passportFor(node: FacilityNode, batch: string): DocumentRef {
+  const dpp: Record<string, unknown> = {
+    "@context": ["https://www.w3.org/ns/credentials/v2"],
+    type: ["DigitalProductPassport", "VerifiableCredential"],
+    id: `https://example.th/dpp/${batch}`,
+    issuer: { type: ["Party"], id: node.register },
+    credentialSubject: { type: ["Product"], batchNumber: batch, idGranularity: "batch" },
+  };
+  node.rememberPassport(dpp);
+  return refTo(dpp as { id: string });
 }
 
 function dir(): string { return mkdtempSync(join(tmpdir(), "facility-")); }
@@ -99,7 +114,7 @@ test("the published surface is public entries and nothing else", () => {
     node.registerObject.allocate({ attribute: [CERT], quantity: q, unit: "TNE",
                                    massBasis: "contained-dry",
                                    counterparty: "did:web:buyer.example.jp",
-                                   passport: passportFor(`b-${q}`) });
+                                   passport: passportFor(node, `b-${q}`) });
   }
   node.seal((s, proofFrom) => witness.countersign(s, proofFrom));
   node.registerObject.closePeriod();
@@ -129,7 +144,7 @@ test("a buyer verifies its receipt against what the seller published, asking not
   const sale = seller.registerObject.allocate({
     attribute: [CERT], quantity: 9, unit: "TNE", massBasis: "contained-dry",
     counterparty: "did:web:capacitor-maker.example.jp", shipmentId: "urn:uuid:4417",
-    passport: passportFor("b-9"),
+    passport: passportFor(seller, "b-9"),
   });
   seller.seal((s, proofFrom) => witness.countersign(s, proofFrom));
   seller.registerObject.closePeriod();
@@ -162,7 +177,7 @@ test("the buyer writes its own entry, which is what lets it sell onward", () => 
   const sale = seller.registerObject.allocate({
     attribute: [CERT], quantity: 9, unit: "TNE", massBasis: "contained-dry",
     counterparty: "did:web:capacitor-maker.example.jp", shipmentId: "urn:uuid:4417",
-    passport: passportFor("b-9"),
+    passport: passportFor(seller, "b-9"),
   });
   seller.seal((s, proofFrom) => witness.countersign(s, proofFrom));
   const receipt = seller.receiptFor(sale.sequence);
@@ -189,7 +204,7 @@ test("the period bundle verifies offline against the final head", () => {
   for (const q of [9, 171, 140]) {
     node.registerObject.allocate({ attribute: [CERT], quantity: q, unit: "TNE",
                                    counterparty: `did:web:buyer-${q}.example`,
-                                   passport: passportFor(`b-${q}`) });
+                                   passport: passportFor(node, `b-${q}`) });
   }
   node.seal((s, proofFrom) => witness.countersign(s, proofFrom));
   node.registerObject.closePeriod();
@@ -209,7 +224,7 @@ test("the node audits itself clean", () => {
   const node = smelter();
   node.registerObject.allocate({ attribute: [CERT], quantity: 882, unit: "TNE",
                                  counterparty: "did:web:buyer.example",
-                                 passport: passportFor("b-882") });
+                                 passport: passportFor(node, "b-882") });
   node.seal((s, proofFrom) => witness.countersign(s, proofFrom));
   node.registerObject.closePeriod();
   node.seal((s, proofFrom) => witness.countersign(s, proofFrom));

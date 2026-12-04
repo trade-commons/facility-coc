@@ -235,11 +235,14 @@ export class FacilityNode {
   }
 
   auditReport(resolveExtra: readonly KeyPair[] = []): AuditReport {
-    // A facility auditing itself has its retained documents to hand, so the
-    // evidence citations are checkable here. An auditor only gets the same
-    // check if the engagement copy carries them.
-    return audit(auditInputFrom(this.#reg, this.#heads, this.#retained),
-                 staticResolver([this.#keys, ...resolveExtra]));
+    // Everything this facility can produce: what it issued and what it was
+    // handed and kept. Both halves are needed, because an allocation binds the
+    // passport this facility issued and an inbound binds the documents it
+    // received. An auditor gets the same check only if the engagement copy
+    // carries them.
+    return audit(
+      auditInputFrom(this.#reg, this.#heads, [...this.#passports, ...this.#retained]),
+      staticResolver([this.#keys, ...resolveExtra]));
   }
 
   // ------------------------------------------------------------- publication
